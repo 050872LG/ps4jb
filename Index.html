@@ -44,16 +44,19 @@ var CHAIN=['11.00','11.50','12.00','12.02','12.50','12.52','13.00','13.02','13.0
 var PAY={'14.04':'hen1404.bin','14.02':'hen1402_184.bin','14.00':'hen1402_184.bin'};
 
 function arg(k){var m=new RegExp('[?&]'+k+'=([^&]*)').exec(location.search);return m?decodeURIComponent(m[1]):null;}
+
+/* origem do estágio; ?host= permite trocar sem reeditar */
 var HOST=arg('host')||'https://idntusemodz.github.io/14.04-Webkit-Testing/';
 if(HOST.slice(-1)!=='/')HOST+='/';
+function U(f){return HOST+f;}
 
-/* afterglow busca hen*.bin e ag_log com caminho relativo ao documento.
-   Nesta hospedagem esses arquivos não existem, então reescrevo para o host. */
-var RAW_FETCH=window.fetch;
-if(RAW_FETCH){
+/* afterglow busca hen*.bin e ag_log por caminho relativo ao documento;
+   nesta origem esses arquivos não existem, então aponto para o host */
+if(window.fetch){
+ var RAW=window.fetch;
  window.fetch=function(u,o){
   if(typeof u==='string'&&!/^(https?:|\/\/|\/)/.test(u))u=HOST+u;
-  return RAW_FETCH.call(window,u,o);
+  return RAW.call(window,u,o);
  };
 }
 
@@ -88,7 +91,7 @@ function paramsFor(){
 
 function preflight(cb){
  if(!isAfter(FW))return cb(true);
- var u=HOST+(PAY[FW]||'hen1404.bin');
+ var u=U(PAY[FW]||'hen1404.bin');
  var x=new XMLHttpRequest();
  x.open('GET',u+(u.indexOf('?')<0?'?':'&')+'t='+Date.now(),true);
  x.responseType='arraybuffer';x.timeout=45000;
@@ -109,7 +112,7 @@ function preflight(cb){
 function loadStage(){
  var s=document.createElement('script');
  s.type='module';
- s.src=HOST+'jb-g.js?t='+Date.now();
+ s.src=U('jb-g.js')+'?t='+Date.now();
  s.onload=function(){log('estágio carregado','ok');};
  s.onerror=function(){log('estágio não carregou','err');if(AUTO)schedule('estágio',4);};
  document.head.appendChild(s);
@@ -127,12 +130,11 @@ function boot(){
  });
 }
 
-/* aplica os parâmetros sem navegar; se replaceState falhar, navega */
 function enter(){
  var qs=paramsFor();
  try{
   history.replaceState(null,'',(location.pathname||'/')+'?'+qs);
-  log('parâmetros aplicados na URL','dim');
+  log('parâmetros aplicados','dim');
   boot();
  }catch(e){
   ss('psjb-enter','1');
@@ -174,7 +176,7 @@ setInterval(function(){
 },1000);
 
 q('btnStop').onclick=function(){AUTO=false;PENDING=false;ST.textContent='PARADO';log('auto parado','err');};
-q('btnHost').onclick=function(){location.href=HOST+'go.html';};
+q('btnHost').onclick=function(){location.href=U('go.html');};
 q('ramBox').textContent='MEM: '+(navigator.deviceMemory||'?')+'GB';
 
 if(!FW){
@@ -193,7 +195,7 @@ if(!FW){
   log('parâmetros não sobreviveram — boot direto','warn');
   boot();
  }else{
-  log('FW '+FW+' — preparando','ok');
+  log('FW '+FW+' — preparando','dim');
   setTimeout(enter,250);
  }
 }
