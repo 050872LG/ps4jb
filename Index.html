@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PS4 JB</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0d10;color:#c9d3dc;font:13px/1.45 ui-monospace,Menlo,monospace;padding:0 8px 10px}
+#brand{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #1a0000}
+#brand b{color:#cc0000;letter-spacing:2px;font-size:12px}
+#brand .sub{margin-left:auto;color:#440000;font-size:9px}
+#ramBox{font-size:9px;color:#4fd1a5;padding:3px 0;border-bottom:1px solid #0d0000;white-space:nowrap;overflow:hidden}
+#ramBox:before{content:"MEM ";color:#440000}
+#spin{display:none}
+#msg{display:none;text-align:center;font-size:16px;font-weight:700;letter-spacing:2px;padding:14px 0}
+body.done #msg{display:block;color:#4fd1a5}
+body.fail #msg{display:block;color:#e06767}
+#state{font-size:14px;font-weight:700;color:#4fd1a5;padding:6px 0}
+#wrap{display:block}
+#out{background:#0e1216;border:1px solid #1d242c;border-radius:6px;padding:7px;height:56vh;overflow-y:auto;font-size:10px;white-space:pre-wrap;word-break:break-word;color:#9fb3c4}
+.ok{color:#4fd1a5}.warn{color:#e6b455}.err{color:#e06767}.dim{color:#5b6672}
+#bar{display:flex;gap:6px;align-items:center;margin:6px 0;font-size:10px;color:#7c8896}
+button{font:inherit;font-size:11px;background:#1a2029;color:#c9d3dc;border:1px solid #2b3441;border-radius:5px;padding:7px 10px;cursor:pointer}
+button.d{border-color:#5b2a2a;color:#e06767}
+#bar b{color:#4fd1a5}
+</style>
+</head>
+<body>
+<div id="brand"><b>PS4 JB</b><span class="sub" id="sub">auto</span></div>
+<div id="ramBox">MEM: --</div>
+<div id="spin"></div>
+<div id="msg"></div>
+<div id="state">INICIANDO</div>
+<div id="bar"><b id="cnt">0</b><span>tentativas</span><button id="btnStop" class="d" style="margin-left:auto">Parar</button><button id="btnHost">Host</button></div>
+<div id="wrap"><div id="out"></div></div>
+
+<script>
+"use strict";
+var OUT=document.getElementById('out'),ST=document.getElementById('state'),MSG=document.getElementById('msg'),WRAP=document.getElementById('wrap');
+var AUTO=true,DONE=false,PENDING=false,TRIES=0,LAST=Date.now(),STALL=55000;
+var AFTER=['14.00','14.02','14.04'];
+var CHAIN=['11.00','11.50','12.00','12.02','12.50','12.52','13.00','13.02','13.04','13.50','13.52'];
+var PAY={'14.04':'hen1404.bin','14.02':'hen1402_184.bin','14.00':'hen1402_184.bin'};
+
+function arg(k){var m=new RegExp('[?&]'+k+'=([^&]*)').exec(location.search);return m?decodeURIComponent(m[1]):null;}
+var HOST=arg('host')||'https://idntusemodz.github.io/14.04-Webkit-Testing/';
+if(HOST.slice(-1)!=='/')HOST+='/';
+
+/* afterglow busca hen*.bin e ag_log com caminho relativo ao documento.
+   Nesta hospedagem esses arquivos não existem, então reescrevo para o host. */
+var RAW_FETCH=window.fetch;
+if(RAW_FETCH){
+ window.fetch=function(u,o){
+  if(typeof u==='string'&&!/^(https?:|\/\/|\/)/.test(u))u=HOST+u;
+  return RAW_FETCH.call(window,u,o);
+ };
+}
+
+function log(m,c){var d=document.createElement('div'),t=new Date(),p=('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)+':'+('0'+t.getSeconds()).slice(-2);if(c)d.className=c;d.textContent='['+p+'] '+m;OUT.appendChild(d);OUT.scrollTop=OUT.scrollHeight;LAST=Date.now();}
+function q(i){return document.getElementById(i);}
+function fwKey(u){var m=/PlayStation\s+4[\/ ](\d+)\.(\d+)/.exec(u||'');return m?m[1]+'.'+parseInt(m[2],16).toString(16).padStart(2,'0'):null;}
+function isAfter(f){return AFTER.indexOf(f)>=0;}
+function isChain(f){return CHAIN.indexOf(f)>=0;}
+function ss(k,v){try{if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v);}catch(e){}}
+function sg(k){try{return sessionStorage.getItem(k);}catch(e){return null;}}
+
+function selfUrl(){
+ var p=location.pathname||'/';
+ if(p.slice(-1)==='/')return p;
+ if(/\.html?$/i.test(p))return p;
+ return p+'/';
+}
+
+var FW=fwKey(navigator.userAgent);
+
+function paramsFor(){
+ var p=['log=1','autoprobe=1','attempts=40','retry=8'];
+ if(isAfter(FW)){p.push('afterglow=run');p.push('mode=hen');}
+ p.push('g=drain:16');
+ p.push('g=drainsz:0x4000');
+ p.push('v=1404f');
+ if(arg('host'))p.push('host='+encodeURIComponent(HOST));
+ var m=sg('psjb-mem');
+ if(m)p.push('mem='+m);
+ return p.join('&');
+}
+
+function preflight(cb){
+ if(!isAfter(FW))return cb(true);
+ var u=HOST+(PAY[FW]||'hen1404.bin');
+ var x=new XMLHttpRequest();
+ x.open('GET',u+(u.indexOf('?')<0?'?':'&')+'t='+Date.now(),true);
+ x.responseType='arraybuffer';x.timeout=45000;
+ x.onload=function(){
+  var b=x.response;
+  if(!b||!b.byteLength){log('payload vazio','err');return cb(false);}
+  var u8=new Uint8Array(b);
+  if(u8[0]!==0xe9){log('payload sem 0xE9','err');return cb(false);}
+  if(FW==='14.04'&&u8.byteLength!==515328)log('tamanho '+u8.byteLength+' (esperado 515328)','warn');
+  log('payload ok: '+u8.byteLength+' bytes','ok');
+  cb(true);
+ };
+ x.onerror=function(){log('payload inacessível','err');cb(false);};
+ x.ontimeout=function(){log('payload timeout','err');cb(false);};
+ x.send();
+}
+
+function loadStage(){
+ var s=document.createElement('script');
+ s.type='module';
+ s.src=HOST+'jb-g.js?t='+Date.now();
+ s.onload=function(){log('estágio carregado','ok');};
+ s.onerror=function(){log('estágio não carregou','err');if(AUTO)schedule('estágio',4);};
+ document.head.appendChild(s);
+}
+
+function boot(){
+ document.body.className='log';
+ WRAP.style.display='block';
+ ST.textContent='EXECUTANDO';
+ PENDING=false;LAST=Date.now();
+ log('--- FW '+FW+(isAfter(FW)?' · afterglow':' · nativo')+' ---','warn');
+ preflight(function(ok){
+  if(!ok){if(AUTO)schedule('payload',4);return;}
+  loadStage();
+ });
+}
+
+/* aplica os parâmetros sem navegar; se replaceState falhar, navega */
+function enter(){
+ var qs=paramsFor();
+ try{
+  history.replaceState(null,'',(location.pathname||'/')+'?'+qs);
+  log('parâmetros aplicados na URL','dim');
+  boot();
+ }catch(e){
+  ss('psjb-enter','1');
+  location.href=selfUrl()+'?'+qs;
+ }
+}
+
+function schedule(why,delay){
+ if(!AUTO||DONE||PENDING)return;
+ PENDING=true;
+ var n=delay+Math.floor(Math.random()*4);
+ log('retry em '+n+'s ('+why+')','warn');
+ (function tick(){
+  if(!PENDING)return;
+  n--;
+  if(n>0){ST.textContent='RETRY '+n+'s';setTimeout(tick,1000);return;}
+  TRIES++;q('cnt').textContent=TRIES;
+  PENDING=false;
+  ss('psjb-mem',String((TRIES%5)+1));
+  location.href=selfUrl()+'?'+paramsFor();
+ })();
+}
+
+setInterval(function(){
+ if(DONE)return;
+ var t=OUT.textContent;
+ if(/uid 0|jailbroken|HEN INITIALIZED/.test(t)){
+  DONE=true;AUTO=false;PENDING=false;
+  ST.textContent='';document.body.className='done';
+  MSG.textContent='JAILBREAK OK';
+  ss('psjb-mem',null);ss('psjb-enter',null);
+  log('=== SUCESSO ===','ok');
+  return;
+ }
+ if(!AUTO||PENDING)return;
+ if(/\bfail\b/.test(document.body.className)){schedule('fail',3);return;}
+ if(/AG-FAIL|JB-THREW|exploit failed|not among the|is not mapped/.test(t)){schedule('erro',3);return;}
+ if(Date.now()-LAST>STALL)schedule('silêncio',3);
+},1000);
+
+q('btnStop').onclick=function(){AUTO=false;PENDING=false;ST.textContent='PARADO';log('auto parado','err');};
+q('btnHost').onclick=function(){location.href=HOST+'go.html';};
+q('ramBox').textContent='MEM: '+(navigator.deviceMemory||'?')+'GB';
+
+if(!FW){
+ log('UA sem versão PS4','err');
+ ST.textContent='NAVEGADOR NÃO É PS4';
+}else if(!isAfter(FW)&&!isChain(FW)){
+ log('FW '+FW+' fora da tabela','err');
+ ST.textContent='FW '+FW+' NÃO SUPORTADO';
+}else{
+ q('sub').textContent='FW '+FW;
+ if(/[?&](afterglow|log|jb|probe)=/.test(location.search)){
+  ss('psjb-enter',null);
+  boot();
+ }else if(sg('psjb-enter')){
+  ss('psjb-enter',null);
+  log('parâmetros não sobreviveram — boot direto','warn');
+  boot();
+ }else{
+  log('FW '+FW+' — preparando','ok');
+  setTimeout(enter,250);
+ }
+}
+</script>
+</body>
+</html>
